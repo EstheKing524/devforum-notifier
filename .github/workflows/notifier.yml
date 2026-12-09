@@ -1,0 +1,45 @@
+name: DevForum notifier
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Send the three sample messages instead of checking"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: devforum-notifier
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      FEED_WEBHOOK: ${{ secrets.FEED_WEBHOOK }}
+      ALERT_WEBHOOK: ${{ secrets.ALERT_WEBHOOK }}
+      PING: "role:1580019087491473639"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Send sample messages
+        if: ${{ inputs.test }}
+        run: python3 devforum_bot.py --test
+
+      - name: Check the DevForum
+        if: ${{ !inputs.test }}
+        run: python3 devforum_bot.py --once
+
+      - name: Remember which posts were already sent
+        if: ${{ !inputs.test }}
+        run: |
+          git config user.name "devforum-notifier"
+          git config user.email "actions@users.noreply.github.com"
+          git add devforum_seen.json
+          git diff --cached --quiet || (git commit -m "Update seen posts" && git push)
