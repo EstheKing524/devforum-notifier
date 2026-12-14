@@ -31,6 +31,8 @@ ROBLOX_CREATOR_ID = 1    # Roblox's own items are left out
 
 CATALOG = "https://catalog.roblox.com/v1/search/items/details"
 STATE_FILE = Path(__file__).with_name("trending_seen.json")
+HISTORY_FILE = Path(__file__).with_name("trending_history.json")
+RISE_N = 5               # climbers shown per section
 UA = "TrendingDigest/1.0 (personal use)"
 DRY = "--dry" in sys.argv
 
@@ -151,6 +153,51 @@ def section(title, key, items, previous, color):
     return embed, [it["id"] for it in items]
 
 
+def rising_section(title, key, items, history, stamp, color):
+    """Items outside the top 10 that are climbing the weekly sales chart."""
+    days = sorted(d for d in history.get(key, {}) if d != stamp)
+    picks = []
+    if days:
+        old = history[key][days[0]]
+        old_rank = {v: n for n, v in enumerate(old, 1)}
+        floor = len(old) + 1
+        for rank, it in enumerate(items, 1):
+            if rank <= TOP_N:
+                continue
+            gain = old_rank.get(it["id"], floor) - rank
+            if gain >= 5:
+                note = "up " + str(gain) if it["id"] in old_rank else "new on the chart"
+                picks.append((gain, rank, it, note))
+        picks.sort(key=lambda p: -p[0])
+    else:
+        # no history yet: show recently made items that already rank
+        now = datetime.now(timezone.utc)
+        for rank, it in enumerate(items, 1):
+            if rank <= TOP_N:
+                continue
+            try:
+                created = datetime.fromisoformat(it["itemCreatedUtc"].replace("Z", "+00:00"))
+            except Exception:
+                continue
+            if now - created <= timedelta(days=NEW_DAYS):
+                picks.append((0, rank, it, "new item"))
+    if not picks:
+        return None
+    lines = []
+    for gain, rank, it, note in picks[:RISE_N]:
+        kind = taxonomy(it)
+        kind_text = (kind + DOT) if kind else ""
+        name = clean(it.get("name", ""))
+        creator = clean(it.get("creatorName", "?"))
+        price = str(it.get("price", "?"))
+        favs = short(it.get("favoriteCount"))
+        lines.append(
+            "**#" + str(rank) + "** (" + note + ") [" + name + "](" + link(it) + ")" + NL
+            + INDENT + kind_text + "by " + creator + DOT + price + " " + ROBUX
+            + DOT + HEART + " " + favs)
+    return {"title": title, "description": NL.join(lines)[:4000], "color": color}
+
+
 def post(webhook, heading, embeds):
     embeds = [e for e in embeds if e]
     if not embeds:
@@ -188,6 +235,19 @@ def main():
 
     previous = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
     current = {}
+    history = json.loads(HISTORY_FILE.read_text()) if HISTORY_FILE.exists() else {}
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    rise_note = ("**Rising " + DASH + " outside the top 10 but climbing the weekly chart**" + NL
+                 + "#rank now, and how many places it moved up over the past week.")
+
+    def climb(title, key, items, color):
+        embed = rising_section(title, key, items, history, stamp, color)
+        if items:
+            days = history.setdefault(key, {})
+            days[stamp] = [i["id"] for i in items]
+            for old_day in sorted(days)[:-8]:
+                del days[old_day]
+        return embed
     today = datetime.now(timezone.utc).strftime("%b %d")
     footer = (NL + NEW_MARK + " = made in the last 30 days" + DOT
               + UP_MARK + " = new on the chart since yesterday")
@@ -199,19 +259,24 @@ def main():
         return embed
 
     # ---- UGC items ----
-    accessories = safe_search("Accessories", 11)
+    accessories = safe_search("Accessories", 11, pages=3)
     time.sleep(3)
-    clothing = safe_search("Clothing", 3)
+    clothing = safe_search("Clothing", 3, pages=3)
     time.sleep(3)
-    heads = safe_search("Heads", 18, subcategory=66)
+    heads = safe_search("Heads", 18, pages=3, subcategory=66)
     time.sleep(3)
-    bodies = safe_search("Full bodies", 18, subcategory=37)
+    bodies = safe_search("Full bodies", 18, pages=3, subcategory=37)
     post(TREND_WEBHOOK,
          "**Best-selling UGC this week " + DASH + " " + today + "**" + footer,
          [build("Accessories", "accessories", accessories, 0xF5A623),
           build("Clothing", "clothing", clothing, 0x3BA55D),
           build("Heads", "heads", heads, 0xEB459E),
           build("Full bodies", "bodies", bodies, 0xED4245)])
+    post(TREND_WEBHOOK, rise_note,
+         [climb("Rising accessories", "accessories", accessories, 0xF5A623),
+          climb("Rising clothing", "clothing", clothing, 0x3BA55D),
+          climb("Rising heads", "heads", heads, 0xEB459E),
+          climb("Rising full bodies", "bodies", bodies, 0xED4245)])
 
     # ---- Animations ----
     time.sleep(3)
@@ -222,9 +287,13 @@ def main():
          "**Best-selling animations this week " + DASH + " " + today + "**" + footer,
          [build("Animation bundles", "anim_bundles", packs, 0x5865F2),
           build("Emotes", "emotes", emotes, 0x9B59B6)])
+    post(ANIM_WEBHOOK, rise_note,
+         [climb("Rising animation bundles", "anim_bundles", packs, 0x5865F2),
+          climb("Rising emotes", "emotes", emotes, 0x9B59B6)])
 
     if not DRY:
         STATE_FILE.write_text(json.dumps(current))
+        HISTORY_FILE.write_text(json.dumps(history))
 
 
 if __name__ == "__main__":
