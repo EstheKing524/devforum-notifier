@@ -11,7 +11,7 @@ permissions:
 jobs:
   digest:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     env:
       TREND_WEBHOOK: ${{ secrets.TREND_WEBHOOK }}
       ANIM_WEBHOOK: ${{ secrets.ANIM_WEBHOOK }}
@@ -25,5 +25,5 @@ jobs:
         run: |
           git config user.name "devforum-notifier"
           git config user.email "actions@users.noreply.github.com"
-          git add trending_seen.json
+          git add trending_seen.json trending_history.json
           git diff --cached --quiet || (git commit -m "Update trending charts" && git pull --rebase && git push)
