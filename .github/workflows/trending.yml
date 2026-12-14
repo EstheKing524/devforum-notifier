@@ -1,0 +1,29 @@
+name: Trending digest
+
+on:
+  schedule:
+    - cron: "23 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TREND_WEBHOOK: ${{ secrets.TREND_WEBHOOK }}
+      ANIM_WEBHOOK: ${{ secrets.ANIM_WEBHOOK }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Post today's digests
+        run: python3 trending.py
+
+      - name: Remember today's charts
+        run: |
+          git config user.name "devforum-notifier"
+          git config user.email "actions@users.noreply.github.com"
+          git add trending_seen.json
+          git diff --cached --quiet || (git commit -m "Update trending charts" && git pull --rebase && git push)
