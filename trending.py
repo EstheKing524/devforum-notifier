@@ -58,12 +58,14 @@ def get_json(url, tries=4):
     return None
 
 
-def search(category, pages=1):
+def search(category, pages=1, subcategory=None):
     """Best sellers of the past week in a Marketplace category, paid items only."""
     items, cursor = [], ""
     for _ in range(pages):
         params = {"Category": category, "SortType": 2, "SortAggregation": 3,
                   "MinPrice": 1, "Limit": 30}
+        if subcategory:
+            params["Subcategory"] = subcategory
         if cursor:
             params["Cursor"] = cursor
         page = get_json(CATALOG + "?" + urllib.parse.urlencode(params))
@@ -154,22 +156,25 @@ def post(webhook, heading, embeds):
     if not embeds:
         print("Nothing to post for: " + heading)
         return
-    payload = {"content": heading, "embeds": embeds, "allowed_mentions": {"parse": []}}
     if DRY:
         print(heading)
         for e in embeds:
             print(NL + "== " + e["title"] + " ==" + NL + e["description"])
         return
-    req = urllib.request.Request(
-        webhook, data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "User-Agent": UA})
-    urllib.request.urlopen(req, timeout=30).read()
-    time.sleep(1)
+    # one message per chart keeps each under the Discord size limit
+    for n, embed in enumerate(embeds):
+        payload = {"content": heading if n == 0 else "", "embeds": [embed],
+                   "allowed_mentions": {"parse": []}}
+        req = urllib.request.Request(
+            webhook, data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json", "User-Agent": UA})
+        urllib.request.urlopen(req, timeout=30).read()
+        time.sleep(1)
 
 
-def safe_search(label, category, pages=1):
+def safe_search(label, category, pages=1, subcategory=None):
     try:
-        found = search(category, pages)
+        found = search(category, pages, subcategory)
         print(label + ": " + str(len(found)) + " items")
         return found
     except Exception as e:
@@ -198,12 +203,15 @@ def main():
     time.sleep(3)
     clothing = safe_search("Clothing", 3)
     time.sleep(3)
-    bodies = safe_search("Heads and bodies", 4)
+    heads = safe_search("Heads", 18, subcategory=66)
+    time.sleep(3)
+    bodies = safe_search("Full bodies", 18, subcategory=37)
     post(TREND_WEBHOOK,
          "**Best-selling UGC this week " + DASH + " " + today + "**" + footer,
          [build("Accessories", "accessories", accessories, 0xF5A623),
           build("Clothing", "clothing", clothing, 0x3BA55D),
-          build("Heads and bodies", "bodies", bodies, 0xEB459E)])
+          build("Heads", "heads", heads, 0xEB459E),
+          build("Full bodies", "bodies", bodies, 0xED4245)])
 
     # ---- Animations ----
     time.sleep(3)
